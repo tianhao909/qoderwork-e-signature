@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Signature Pad / 手写签名板</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; background: #f5f5f5; font-family: -apple-system, "Microsoft YaHei", "Segoe UI", sans-serif; }
+  .lang-toggle { position: absolute; top: 16px; right: 24px; display: flex; gap: 8px; }
+  .lang-toggle button { padding: 6px 16px; border: 1px solid #999; border-radius: 4px; background: #fff; cursor: pointer; font-size: 14px; }
+  .lang-toggle button.active { background: #1976d2; color: #fff; border-color: #1976d2; }
+  h2 { margin-bottom: 16px; color: #333; font-size: 22px; }
+  .canvas-wrap { background: #fff; border: 2px solid #999; border-radius: 8px; position: relative; box-shadow: 0 2px 8px rgba(0,0,0,.1); }
+  canvas { display: block; cursor: crosshair; border-radius: 6px; }
+  .hint { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%); color: #ccc; font-size: 24px; pointer-events: none; user-select: none; }
+  .hint.hidden { display: none; }
+  .controls { margin-top: 16px; display: flex; gap: 12px; align-items: center; }
+  .controls label { font-size: 14px; color: #555; }
+  .controls input[type=range] { width: 100px; }
+  .controls input[type=color] { width: 36px; height: 28px; border: 1px solid #ccc; border-radius: 4px; cursor: pointer; }
+  .btns { margin-top: 20px; display: flex; gap: 16px; }
+  .btns button { padding: 10px 32px; font-size: 16px; border: none; border-radius: 6px; cursor: pointer; transition: .2s; }
+  #clearBtn { background: #e0e0e0; color: #333; }
+  #clearBtn:hover { background: #ccc; }
+  #saveBtn { background: #1976d2; color: #fff; }
+  #saveBtn:hover { background: #1565c0; }
+  .msg { margin-top: 16px; font-size: 15px; min-height: 24px; text-align: center; max-width: 500px; }
+  .preview { margin-top: 20px; display: none; flex-direction: column; align-items: center; gap: 8px; }
+  .preview img { border: 1px dashed #ccc; border-radius: 4px; background: repeating-conic-gradient(#f0f0f0 0% 25%, #fff 0% 50%) 50% / 16px 16px; }
+  .preview span { font-size: 13px; color: #888; }
+</style>
+</head>
+<body>
+<div class="lang-toggle">
+  <button id="langEn" class="active" onclick="setLang('en')">EN</button>
+  <button id="langZh" onclick="setLang('zh')">中文</button>
+</div>
+
+<h2 id="title">Draw your signature below</h2>
+
+<div class="canvas-wrap">
+  <canvas id="pad" width="600" height="200"></canvas>
+  <div class="hint" id="hint">Sign here...</div>
+</div>
+
+<div class="controls">
+  <label id="lblWidth">Width:</label>
+  <input type="range" id="penWidth" min="1" max="8" value="3">
+  <label id="lblColor">Color:</label>
+  <input type="color" id="penColor" value="#000000">
+</div>
+
+<div class="btns">
+  <button id="clearBtn">Clear</button>
+  <button id="saveBtn">Save Signature</button>
+</div>
+<div class="msg" id="msg"></div>
+
+<div class="preview" id="preview">
+  <span id="previewLabel">Preview (transparent background):</span>
+  <img id="previewImg" />
+</div>
+
+<script>
+const i18n = {
+  en: { title: 'Draw your signature below', hint: 'Sign here...', clear: 'Clear', save: 'Save Signature', width: 'Width:', color: 'Color:', noContent: 'Please sign first!', saved: 'Signature saved! Send the downloaded my_signature.png file back.', preview: 'Preview (transparent background):' },
+  zh: { title: '请在下方区域手写签名', hint: '在此处签名...', clear: '清除重写', save: '保存签名', width: '粗细：', color: '颜色：', noContent: '请先签名！', saved: '签名已保存！请将下载的 my_signature.png 文件发给我。', preview: '预览（透明背景）：' }
+};
+let lang = 'en';
+
+function setLang(l) {
+  lang = l;
+  document.getElementById('langEn').className = l === 'en' ? 'active' : '';
+  document.getElementById('langZh').className = l === 'zh' ? 'active' : '';
+  const t = i18n[l];
+  document.getElementById('title').textContent = t.title;
+  if (!hasContent) document.getElementById('hint').textContent = t.hint;
+  document.getElementById('clearBtn').textContent = t.clear;
+  document.getElementById('saveBtn').textContent = t.save;
+  document.getElementById('lblWidth').textContent = t.width;
+  document.getElementById('lblColor').textContent = t.color;
+  document.getElementById('previewLabel').textContent = t.preview;
+}
+
+const canvas = document.getElementById('pad');
+const ctx = canvas.getContext('2d');
+const hint = document.getElementById('hint');
+const msg = document.getElementById('msg');
+let drawing = false, hasContent = false;
+
+ctx.lineWidth = 3;
+ctx.lineCap = 'round';
+ctx.lineJoin = 'round';
+ctx.strokeStyle = '#000';
+
+document.getElementById('penWidth').addEventListener('input', e => { ctx.lineWidth = e.target.value; });
+document.getElementById('penColor').addEventListener('input', e => { ctx.strokeStyle = e.target.value; });
+
+function getPos(e) {
+  const r = canvas.getBoundingClientRect();
+  const t = e.touches ? e.touches[0] : e;
+  return { x: t.clientX - r.left, y: t.clientY - r.top };
+}
+
+function startDraw(e) {
+  e.preventDefault(); drawing = true; hasContent = true;
+  hint.classList.add('hidden');
+  const p = getPos(e);
+  ctx.beginPath(); ctx.moveTo(p.x, p.y);
+}
+function draw(e) {
+  if (!drawing) return; e.preventDefault();
+  const p = getPos(e);
+  ctx.lineTo(p.x, p.y); ctx.stroke();
+}
+function stopDraw() { drawing = false; }
+
+canvas.addEventListener('mousedown', startDraw);
+canvas.addEventListener('mousemove', draw);
+canvas.addEventListener('mouseup', stopDraw);
+canvas.addEventListener('mouseleave', stopDraw);
+canvas.addEventListener('touchstart', startDraw, { passive: false });
+canvas.addEventListener('touchmove', draw, { passive: false });
+canvas.addEventListener('touchend', stopDraw);
+
+document.getElementById('clearBtn').addEventListener('click', () => {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  hasContent = false; hint.classList.remove('hidden'); hint.textContent = i18n[lang].hint;
+  msg.textContent = '';
+  document.getElementById('preview').style.display = 'none';
+});
+
+document.getElementById('saveBtn').addEventListener('click', () => {
+  if (!hasContent) { msg.textContent = i18n[lang].noContent; msg.style.color = '#d32f2f'; return; }
+  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const d = imgData.data;
+  let minX = canvas.width, minY = canvas.height, maxX = 0, maxY = 0;
+  for (let y = 0; y < canvas.height; y++) {
+    for (let x = 0; x < canvas.width; x++) {
+      if (d[(y * canvas.width + x) * 4 + 3] > 0) {
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+      }
+    }
+  }
+  const pad = 20;
+  minX = Math.max(0, minX - pad); minY = Math.max(0, minY - pad);
+  maxX = Math.min(canvas.width, maxX + pad); maxY = Math.min(canvas.height, maxY + pad);
+  const w = maxX - minX, h = maxY - minY;
+  const trimmed = document.createElement('canvas');
+  trimmed.width = w; trimmed.height = h;
+  trimmed.getContext('2d').drawImage(canvas, minX, minY, w, h, 0, 0, w, h);
+  const dataUrl = trimmed.toDataURL('image/png');
+
+  // Show preview
+  const prev = document.getElementById('preview');
+  document.getElementById('previewImg').src = dataUrl;
+  document.getElementById('previewImg').style.maxWidth = Math.min(w, 400) + 'px';
+  prev.style.display = 'flex';
+
+  // Download
+  const a = document.createElement('a');
+  a.href = dataUrl; a.download = 'my_signature.png'; a.click();
+  msg.textContent = i18n[lang].saved; msg.style.color = '#388e3c';
+});
+</script>
+</body>
+</html>
